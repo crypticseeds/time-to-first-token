@@ -83,7 +83,7 @@ Three levels of guarantee:
 ## Key Points to Retain
 
 - Speculative decoding is a latency tool for memory-bound decode. At high QPS the GPU is compute-bound and the extra proposal and verification work costs more than it saves.
-- The draft model must share the target's vocabulary. Qwen3-0.6B and Qwen3-8B are the same family; check the vocab sizes match before the build.
+- A draft model must share the target's vocabulary. Wednesday uses an EAGLE-3 speculator trained for Qwen3-8B instead (`"method": "eagle3"`), which sidesteps the problem; see [what changed since 2024](week7-spec-decode-since-2024.md).
 - `num_speculative_tokens` is the main knob: more proposals win more when acceptance is high and waste more compute when it is low.
 - Greedy speculation must reproduce greedy output exactly. That is a cheap correctness check to run before any timing.
 - For Wednesday: the docs promise "high gain" at low QPS and only "medium gain" at high QPS for draft models. My job is to find the request rate on an L40S where that gain reaches zero, and report it even if it is low.
