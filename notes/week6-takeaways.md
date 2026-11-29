@@ -17,9 +17,9 @@ What I built and measured: [Week 6 build log](week6-build-log.md).
 | Format | Stored | Computed | Speeds up | Needs | My result on Qwen3-8B, L40S |
 |---|---|---|---|---|---|
 | BF16 | 16-bit weights | 16-bit | Baseline | Any modern GPU | 87.6% GSM8K, 15.3 GiB |
-| FP8 W8A8 (E4M3, block scales) | 8-bit weights and activations | 8-bit | Decode and compute-bound batches | Ada or Hopper | 88.0% (no change), 8.8 GiB, most req/s at 250 concurrent |
+| FP8 W8A8 (E4M3, block scales) | 8-bit weights and activations | 8-bit | Decode and compute-bound batches | Ada or Hopper | 88.0% (no change), 8.8 GiB, highest ceiling (158 vs 132 req/s for BF16) |
 | INT8 W8A8 (SmoothQuant) | 8-bit | 8-bit integer | Same, on Ampere too | INT8 kernels | Not tested |
-| INT4 W4A16 (AWQ, GPTQ) | 4-bit weights, group scales | 16-bit after dequant | Memory-bound decode only | Marlin kernels | 85.6% (−2 pt), 5.7 GiB, fastest at 1 request, BF16-level at 250 |
+| INT4 W4A16 (AWQ, GPTQ) | 4-bit weights, group scales | 16-bit after dequant | Memory-bound decode only | Marlin kernels | 85.6% (−2 pt), 5.7 GiB, fastest at 1 request, near-BF16 ceiling (137 req/s) |
 | FP8 KV cache | 8-bit KV | Attention | Context length, batch size | `--kv-cache-dtype fp8` | Not tested |
 
 ## Ten Things to Remember

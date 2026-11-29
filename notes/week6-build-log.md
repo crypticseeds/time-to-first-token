@@ -8,7 +8,7 @@ Full write-up, raw data and dashboard: [L40S quantization run](https://github.co
 - A `MODEL_VARIANT` switch in the vLLM launcher (bf16, fp8, awq) with pinned revisions, one Modal app per variant so all three serve side by side, and an `L40S` GPU profile.
 - GPU placement pinned to us-east and logged at startup.
 - An lm-evaluation-harness client on Modal for the quality proxy: GSM8K (5-shot, all 1,319 questions) and WikiText-2 perplexity.
-- A `quant-concurrency` GuideLLM plan: 1, 10, 50, 100, 250 concurrent, the Week 5 workload.
+- A `quant-concurrency-full` GuideLLM plan: the Week 5 sweep (1, 10, 50, 100, 250, 500 and 1,000 concurrent) and workload, with a 10 s pause after the server reports healthy. The first runs used a shorter `quant-concurrency` plan that stopped at 250.
 - A Grafana dashboard with one line per variant, driven by a `variant` label on each Prometheus target.
 
 ## Versions
@@ -30,9 +30,11 @@ Full write-up, raw data and dashboard: [L40S quantization run](https://github.co
 | WikiText word perplexity | 13.48 | 13.53 (+0.3%) | 14.15 (+5.0%) |
 | Weights | 15.3 GiB | 8.8 GiB | 5.7 GiB |
 | KV cache capacity | 166,720 tokens | 213,232 (+28%) | 235,856 (+41%) |
-| req/s at 1 concurrent | 2.6 | 3.2 | 5.9 |
+| req/s at 1 concurrent (three runs) | 2.6 to 2.7 | 3.1 to 3.2 | 5.9 to 6.6 |
 | Inter-token latency at 1 concurrent | 21.7 ms | 18.7 ms | 8.2 ms |
-| req/s at 250 concurrent (two runs) | 129 to 132 | 141 to 160 | 135 |
+| req/s at 250 concurrent (three runs) | 129 to 132 | 137 to 160 | 135 to 137 |
+| Throughput ceiling, 500 and 1,000 concurrent | 132 | 158 | 137 |
+| TTFT p50 at 1,000 concurrent | 6.0 s | 5.0 s | 5.7 s |
 
 Zero request errors and zero preemptions in every stage.
 
@@ -45,7 +47,8 @@ Zero request errors and zero preemptions in every stage.
 | **lm-eval crashed on `No module named 'transformers'`.** The `[api]` extra does not install it; added it to the image | A `--limit 5` smoke test caught it on all three variants for the cost of one restart |
 | **BF16 first-token latency was 258 ms against 40 ms for the others, while its inter-token latency was normal.** Its GPU had landed outside us-east. Pinned `compute_region="us-east"`, logged placement, reran: 40 ms | A first-token gap with normal inter-token latency is the network, not the engine |
 | **The cloud could not be pinned.** Modal rejects `cloud="aws"` on both server and client. Measured the cross-cloud effect instead: at most 10 to 17 ms at concurrency 1, smaller than run-to-run variation | When a control is unavailable, measure and report the size of the effect |
-| **Runs varied by up to 10%.** Ran the sweep three times and only claimed differences that held in both region-pinned runs | One run per variant cannot rank variants within 10% of each other |
+| **Runs varied by up to 10%.** Ran the sweep four times and only claimed differences that held in every region-pinned run | One run per variant cannot rank variants within 10% of each other |
+| **The first sweeps stopped at 250 concurrent, but the roadmap asks for the Week 5 sweep, which went to 1,000.** I agreed to a shortened sweep thinking it matched the README; the deviation was not spelled out. Reran all three variants from 1 to 1,000 | Check a plan against the curriculum's exact wording before agreeing to it. The extra stages changed a conclusion: FP8's lead at exactly 250 shrank to 4% in the new run, and only showed clearly at 500 and above |
 | **The existing dashboard would merge the variants.** Its queries sum every vLLM target; the new one splits by a `variant` label | Put the comparison dimension in a Prometheus label |
 | **Grafana showed no FP8 at first.** FP8 took 7.5 minutes to start and its sweep ran 5 minutes behind; Prometheus `up` history showed every stage was scraped | Check `up` and stage timestamps before assuming a scrape failure |
 | **A Prometheus query read 0 req/s.** The success counter has one series per finish reason; `sum()` fixed it | Sum labelled counters |
@@ -53,10 +56,11 @@ Zero request errors and zero preemptions in every stage.
 
 ## Findings
 
-1. **FP8 is free on quality and wins at high load.** No measurable GSM8K or perplexity change, and the most throughput at 250 concurrent, where FP8 tensor cores do the compute-bound matmuls.
-2. **AWQ wins only when decode is memory-bound.** 8.2 ms per token at one request, close to its 7 ms bandwidth floor and 2.6 times faster than BF16. At 250 concurrent it computes in 16 bits after dequantizing and lands at BF16's throughput.
+1. **FP8 is free on quality and has the highest ceiling.** No measurable GSM8K or perplexity change, and 158 req/s at saturation against 132 for BF16, 20% more, because FP8 tensor cores do the compute-bound matmuls.
+2. **AWQ wins only when decode is memory-bound.** 8.2 ms per token at one request, close to its 7 ms bandwidth floor and 2.6 times faster than BF16. Once the batch fills it computes in 16 bits after dequantizing, and its ceiling (137 req/s) is close to BF16's.
 3. **AWQ's quality cost is real.** 2 points on GSM8K with p = 0.017, and 5% on perplexity. That is above the roadmap's 1 to 2% bar, so INT4 is a memory-pressure lever here, not a default.
-4. **Memory savings did not matter for this workload.** KV cache peaked at 13% with 88-token requests. Long contexts would be where FP8 and AWQ's extra KV capacity pays off.
+4. **Past 250 concurrent, the batch limit decides.** Every variant held 256 running requests and queued the rest, up to 736 at 1,000 concurrent. Queue time was about 90% of time to first token, and throughput did not move. More load only bought latency.
+5. **Memory savings did not matter for this workload.** KV cache peaked at 13% with 256 requests of 88 tokens. A higher batch limit or long contexts would be where FP8 and AWQ's extra KV capacity pays off.
 
 ## What Surprised Me
 
@@ -64,7 +68,7 @@ Zero request errors and zero preemptions in every stage.
 - That the biggest error in the first run was GPU placement, not anything about quantization.
 - That FP8 decode was slower than its bytes suggest because of an untuned kernel. A quantization result depends on the kernel as much as the format.
 
-Total GPU time: about 2.5 L40S-hours across three throughput runs and one quality run.
+Total GPU time: about 3.4 L40S-hours across four throughput runs and one quality run.
 
 ## Next
 
