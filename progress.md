@@ -60,8 +60,8 @@ Started on:
 [Week 6 quantization summary and results](notes/week6-takeaways.md)
 
 ### Week 7: Speculative decoding and KV eviction
-- [ ] Mon. Speculative decoding docs and benchmark post
-- [ ] Tue. GPU MODE Lecture 22, first half
+- [x] Mon. Speculative decoding docs and benchmark post
+- [x] Tue. GPU MODE Lecture 22, first half
 - [ ] Wed. Benchmark speculative decoding at low and high QPS
 - [ ] Thu. StreamingLLM
 - [ ] Fri. Long-context eviction, measure memory and TTFT
